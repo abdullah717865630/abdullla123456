@@ -1,0 +1,77 @@
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+from scipy import stats#تحليل احصائي
+from sklearn.preprocessing import StandardScaler
+from sklearn.model_selection import cross_val_score, RandomizedSearchCV
+#بحث عشوائي عن افضل اعداد لنموذج
+from sklearn.linear_model import LogisticRegression
+from sklearn.ensemble import RandomForestClassifier
+from sklearn.svm import SVC #الحدود الفاصلة
+from sklearn.neighbors import KNeighborsClassifier
+from sklearn.metrics import (accuracy_score, precision_score,
+recall_score, f1_score, roc_auc_score)
+
+
+
+def prepare_cancer_data(data_path):
+    data = pd.read_csv(data_path)
+    data['diagnosis'] = data['diagnosis'].map({'M': 1, 'B': 0})
+    #تحويل التصنيف 10
+    #التعامل مع القيم المفقودة 2
+    data = data.fillna(data.median())
+    #الكشف عن القيم المتطرفة .3
+    from scipy import stats
+    z_scores = np.abs(stats.zscore(data.select_dtypes (include=[np.number])))
+    data = data[(z_scores < 3).all(axis=1)]
+    #تطبيع البيانات .4
+    from sklearn.preprocessing import StandardScaler
+    scaler = StandardScaler()
+    features = data.drop(['id', 'diagnosis'], axis=1)
+    features_scaled = scaler.fit_transform(features)#meam=0,std=1
+    return features_scaled, data['diagnosis']
+
+
+print(" تجهيز البيانات ...")
+X, y = prepare_cancer_data("cancer.csv")
+print(X.shape, y.shape)
+
+
+def split_data(X, y, test_size=0.2, random_state=42):
+    from sklearn.model_selection import train_test_split
+    X_train, X_test, y_train, y_test = train_test_split(
+        X, y, test_size=test_size, random_state=random_state
+    )
+    return X_train, X_test, y_train, y_test
+
+
+print("\nتقسيم البيانات ...")
+X_train, X_test, y_train, y_test = split_data(X, y)
+print(f"التدريب : {X_train.shape}, الاختبار : {X_test.shape}")
+
+
+
+#مقارنة نماذج متعددة
+def compare_models(X, y):
+    models = {
+        'Logistic Regression': LogisticRegression(max_iter=1000),
+        'Random Forest': RandomForestClassifier(n_estimators=100),
+        'SVM': SVC(probability=True),#يحدد نسبة كل فئة
+        'KNN': KNeighborsClassifier(n_neighbors=5)
+    }
+    #مقياس يخبر بمقدار امتيازك في التميز بين الحالات الخبيثو والحميدة roc_auc
+    results = {}
+    for name, model in models.items():
+        cv_scores = cross_val_score(model, X, y, cv=5, scoring='roc_auc')
+        results[name] = {
+            'mean_score': np.mean(cv_scores),
+            'std_score': np.std(cv_scores)
+        }
+        print(f"{name}: {results[name]['mean_score']:.4f} (±{results[name]['std_score']:.4f})")
+    return results
+
+
+
+#مقارنة النماذج
+print("\nمقارنة النماذج ...")
+models_comparison = compare_models(X_train, y_train)
